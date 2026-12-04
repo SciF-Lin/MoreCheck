@@ -20,6 +20,8 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -132,8 +134,12 @@ fun TimetableScreen(
         value = repository.load()
     }
 
-    // 当前视图 tab（今天 / 本周 / 全部课程）。rememberSaveable：进程重建后仍停在原视图。
+    // 当前视图 tab（今天 / 本周 / 本月 / 全部课程）。rememberSaveable：进程重建后仍停在原视图。
     var viewTab by rememberSaveable { mutableStateOf(TimetableViewTab.TODAY) }
+
+    // 「本周」内部的两种形态：false = 日期条 + 单日列表，true = 整周节次网格。
+    // 仿 CheckInMate 最新版课表的「按天 / 整周」切换；默认按天，保留老用户习惯。
+    var weekBoardMode by rememberSaveable { mutableStateOf(false) }
 
     // 本周视图当前查看的周（周一）。默认本周；翻页后指向别周。
     // ⚠️ LocalDate 不能直接 rememberSaveable（无 Saver）：存 ISO 字符串，读回时解析。
@@ -327,6 +333,10 @@ fun TimetableScreen(
                         renderTick = renderTick,
                         weekStart = weekStart,
                         onWeekStartChange = { weekStartIso = it.toString() },
+                        isCurrentWeek = weekStart == repository.weekStartOf(today),
+                        onBackToCurrentWeek = { weekStartIso = repository.weekStartOf(today).toString() },
+                        boardMode = weekBoardMode,
+                        onBoardModeChange = { weekBoardMode = it },
                         selectedDate = weekSelectedDate
                             ?: today.takeIf { repository.weekStartOf(it) == weekStart },
                         onDateSelect = { weekSelectedIso = it.toString() },
@@ -688,13 +698,13 @@ private fun TodayView(
 // ─────────────────────────────────────────────────────────────────────────────
 
 /**
- * 「本周」视图：周翻页 + 一周日期条 + 选中日的课程列表。
+ * 「本周」视图：周翻页 + 「按天 / 整周」切换。
  *
- * ## 为什么不做 7 列周网格（沿用旧版的取舍，理由更新）
+ * - **按天**：日期条 + 选中日课程列表，字段完整，适合读教师、地点等长文本；
+ * - **整周**：[TimetableWeekBoard] 的节次网格，日期头与课程列同容器横向滚动，
+ *   同名课程按节次占位、重叠课并排，适合一眼看清一周节奏。
  *
- * 参考页在窄屏（<=760px）隐藏周网格、改走"日期条 + 单日列表"——说明**素材作者自己**
- * 也在手机上放弃了 7 列。本页直接采用它的移动端形态：横向 7 格只放日期绰绰有余，
- * 纵向完整展开每个字段（课程名最长 14 字、地点最长 66 字符，170px 的列宽必然截断）。
+ * 两种形态共用周翻页与选中日期；点整周网格里的课程块同样弹出课程详情。
  */
 @Composable
 private fun WeekView(
@@ -703,6 +713,10 @@ private fun WeekView(
     renderTick: Int,
     weekStart: LocalDate,
     onWeekStartChange: (LocalDate) -> Unit,
+    isCurrentWeek: Boolean,
+    onBackToCurrentWeek: () -> Unit,
+    boardMode: Boolean,
+    onBoardModeChange: (Boolean) -> Unit,
     selectedDate: LocalDate?,
     onDateSelect: (LocalDate) -> Unit,
     onOpenCourse: (Course) -> Unit
@@ -711,28 +725,101 @@ private fun WeekView(
     val now = remember(today, renderTick) { LocalTime.now() }
 
     Column(Modifier.fillMaxSize()) {
-        // 周翻页行（参考页 .week-nav）。
+        // 「按天 / 整周」切换 + 周翻页（仿 CheckInMate 学业页的紧凑单行布局）。
         Row(
             modifier = Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 4.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            IconButton(onClick = { onWeekStartChange(weekStart.minusDays(7)) }) {
-                Icon(Icons.AutoMirrored.Filled.KeyboardArrowLeft, contentDescription = "上一周")
+            Row(
+                modifier = Modifier
+                    .clip(RoundedCornerShape(999.dp))
+                    .background(MaterialTheme.colorScheme.surfaceContainer)
+                    .padding(3.dp)
+            ) {
+                listOf(false to "按天", true to "整周").forEach { (mode, label) ->
+                    val active = mode == boardMode
+                    Box(
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(999.dp))
+                            .background(
+                                if (active) MaterialTheme.colorScheme.primary else Color.Transparent
+                            )
+                            .pressScale(onClick = { onBoardModeChange(mode) })
+                            .padding(horizontal = 10.dp, vertical = 6.dp)
+                    ) {
+                        Text(
+                            text = label,
+                            style = MaterialTheme.typography.labelMedium,
+                            color = if (active) MaterialTheme.colorScheme.onPrimary
+                            else MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                }
             }
-            Text(
-                text = "${weekStart.monthValue}月${weekStart.dayOfMonth}日 – " +
-                    "${weekStart.plusDays(6).monthValue}月${weekStart.plusDays(6).dayOfMonth}日",
-                style = MaterialTheme.typography.titleSmall,
-                fontWeight = FontWeight.Bold,
-                textAlign = TextAlign.Center,
-                modifier = Modifier.weight(1f)
-            )
-            IconButton(onClick = { onWeekStartChange(weekStart.plusDays(7)) }) {
-                Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, contentDescription = "下一周")
+            Spacer(Modifier.width(4.dp))
+            IconButton(
+                onClick = { onWeekStartChange(weekStart.minusDays(7)) },
+                modifier = Modifier.height(36.dp).width(36.dp)
+            ) {
+                Icon(
+                    Icons.AutoMirrored.Filled.KeyboardArrowLeft,
+                    contentDescription = "上一周",
+                    modifier = Modifier.height(18.dp).width(18.dp)
+                )
+            }
+            Column(
+                modifier = Modifier.weight(1f),
+                horizontalAlignment = Alignment.CenterHorizontally
+            ) {
+                Text(
+                    text = "${weekStart.monthValue}/${weekStart.dayOfMonth} – " +
+                        "${weekStart.plusDays(6).monthValue}/${weekStart.plusDays(6).dayOfMonth}",
+                    style = MaterialTheme.typography.labelMedium,
+                    fontWeight = FontWeight.Bold,
+                    textAlign = TextAlign.Center
+                )
+                if (!isCurrentWeek) {
+                    Text(
+                        text = "回到本周",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.primary,
+                        modifier = Modifier.pressScale(onClick = onBackToCurrentWeek)
+                    )
+                }
+            }
+            IconButton(
+                onClick = { onWeekStartChange(weekStart.plusDays(7)) },
+                modifier = Modifier.height(36.dp).width(36.dp)
+            ) {
+                Icon(
+                    Icons.AutoMirrored.Filled.KeyboardArrowRight,
+                    contentDescription = "下一周",
+                    modifier = Modifier.height(18.dp).width(18.dp)
+                )
             }
         }
 
-        // 一周日期条：点选切换，今天描边、选中实底、有课加粗（参考页 .mobile-days）。
+        if (boardMode) {
+            Column(
+                Modifier
+                    .fillMaxSize()
+                    .verticalScroll(rememberScrollState())
+                    .padding(horizontal = 12.dp)
+            ) {
+                TimetableWeekBoard(
+                    timetable = timetable,
+                    weekStart = weekStart,
+                    today = today,
+                    selectedDate = selectedDate ?: today.takeIf { isCurrentWeek },
+                    renderTick = renderTick,
+                    onDateSelect = onDateSelect,
+                    onOpenCourse = onOpenCourse
+                )
+            }
+            return@Column
+        }
+
+        // 一周日期条：点选切换，今天描边、选中实底、有课加圆点（参考页 .mobile-days）。
         Row(
             modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp),
             horizontalArrangement = Arrangement.spacedBy(6.dp)
@@ -848,10 +935,23 @@ private fun WeekDayChip(
             color = contentColor
         )
         Text(
-            text = "${day.monthValue}/${day.dayOfMonth}",
+            text = "${day.dayOfMonth}",
             style = MaterialTheme.typography.labelMedium,
             fontWeight = if (hasCourse || isToday) FontWeight.Bold else FontWeight.Normal,
             color = contentColor
+        )
+        // 有课的日子加一枚小圆点，扫一眼就知道哪天要上课。
+        Box(
+            Modifier
+                .padding(top = 3.dp)
+                .height(4.dp)
+                .width(4.dp)
+                .clip(RoundedCornerShape(50))
+                .background(
+                    if (hasCourse) {
+                        if (isSelected) scheme.onPrimary else scheme.primary
+                    } else Color.Transparent
+                )
         )
     }
 }
@@ -1352,7 +1452,7 @@ private val COURSE_PALETTE: List<Color> = listOf(
  * 顺序稳定、同一份课表任何时候算出的映射一致，这就够了
  * （"哪门课配哪个色"本身没有正确答案，稳定即可）。
  */
-private fun courseColorOf(courseName: String): Color {
+internal fun courseColorOf(courseName: String): Color {
     // 排序在每次调用时都做太浪费；但调用点都是惰性列表渲染，且课程名只有 19 个。
     // 为简单与稳定，直接以名字的 hashCode 取模——不保证与参考页同色，
     // 但保证同一名字恒同色，这正是本页需要的全部性质。

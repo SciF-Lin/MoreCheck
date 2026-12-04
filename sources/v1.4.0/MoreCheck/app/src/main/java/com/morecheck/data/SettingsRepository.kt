@@ -808,6 +808,20 @@ class SettingsRepository(private val context: Context) {
         val REMINDER_FOLLOWUP_MINUTES = stringPreferencesKey("reminder_followup_minutes")
 
         /**
+         * 通知栏快捷操作（「完成打卡」/「稍后提醒」两个按钮）；**默认开**。
+         *
+         * 与上面几个「新增行为默认关」的开关不同，这里默认开的理由：
+         * 它不新增任何通知、不改变提醒时机、也不申请新权限——只是在**已经会发出的**
+         * 那条提醒上加两个按钮。用户不喜欢可以直接在「提醒增强」里关掉，
+         * 而默认关掉的话，绝大多数人根本不会发现这个能力存在（他们不会去翻设置）。
+         */
+        val REMINDER_QUICK_ACTION_ENABLED =
+            booleanPreferencesKey("reminder_quick_action_enabled")
+
+        /** 「稍后提醒」的推迟分钟数；存字符串，理由同 [REMINDER_FOLLOWUP_MINUTES]。 */
+        val REMINDER_SNOOZE_MINUTES = stringPreferencesKey("reminder_snooze_minutes")
+
+        /**
          * 「课程提醒」提前量（v1.1.79 需求 2）：存**稳定字符串** `0` / `10` / `60`（分钟）。
          *
          * 与 [DEV_DATE_FORMAT] 同一条纪律：存字符串而不是 ordinal，
@@ -2389,11 +2403,47 @@ class SettingsRepository(private val context: Context) {
         context.dataStore.edit { it[Keys.REMINDER_FOLLOWUP_MINUTES] = minutes.toString() }
     }
 
+    /**
+     * 通知栏快捷操作开关，**默认开**（理由见 [Keys.REMINDER_QUICK_ACTION_ENABLED]）。
+     *
+     * 关掉之后新发出的提醒不再带「完成打卡 / 稍后提醒」按钮；**已经挂在通知栏里的
+     * 那几条不会消失**——通知由系统渲染，改设置不会重绘历史通知。这是可接受的：
+     * 用户关开关的意图是「以后别加」，不是「把眼前这条也弄走」。
+     */
+    val reminderQuickActionEnabled: Flow<Boolean> =
+        context.dataStore.data.map { it[Keys.REMINDER_QUICK_ACTION_ENABLED] ?: true }
+
+    suspend fun setReminderQuickActionEnabled(enabled: Boolean) {
+        context.dataStore.edit { it[Keys.REMINDER_QUICK_ACTION_ENABLED] = enabled }
+    }
+
+    /** 「稍后提醒」推迟时长（分钟），默认 30；非法值回落默认档。 */
+    val reminderSnoozeMinutes: Flow<Int> =
+        context.dataStore.data.map { prefs ->
+            (prefs[Keys.REMINDER_SNOOZE_MINUTES]?.toIntOrNull() ?: DEFAULT_SNOOZE_MINUTES)
+                .takeIf { it in SNOOZE_OPTIONS } ?: DEFAULT_SNOOZE_MINUTES
+        }
+
+    suspend fun setReminderSnoozeMinutes(minutes: Int) {
+        require(minutes in SNOOZE_OPTIONS) { "unsupported snooze minutes: $minutes" }
+        context.dataStore.edit { it[Keys.REMINDER_SNOOZE_MINUTES] = minutes.toString() }
+    }
+
     companion object {
         const val DEFAULT_QUIET_START = "22:00"
         const val DEFAULT_QUIET_END = "07:00"
         const val DEFAULT_FOLLOWUP_MINUTES = 30
         val FOLLOWUP_OPTIONS = listOf(15, 30, 60, 120)
+
+        /**
+         * 「稍后提醒」默认推迟 30 分钟。
+         *
+         * 档位比补推（[FOLLOWUP_OPTIONS]）短一截：补推是「系统替你再看一眼」，
+         * 稍后是「我现在没空，过一会儿」——真实场景里这个间隔通常是十几分钟到一小时，
+         * 两小时的「稍后」实际上等于放弃今天这一次。
+         */
+        const val DEFAULT_SNOOZE_MINUTES = 30
+        val SNOOZE_OPTIONS = listOf(10, 30, 60)
         /** 默认主题色标识（绿色，与历史配色一致）。 */
         const val DEFAULT_THEME_ACCENT = "green"
 

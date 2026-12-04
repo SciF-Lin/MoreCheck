@@ -8,6 +8,7 @@ import com.morecheck.data.cloud.CloudSyncRepository
 import com.morecheck.domain.StreakRecord
 import com.morecheck.domain.StreakSummary
 import com.morecheck.domain.computeStreakSummary
+import com.morecheck.reminder.NotificationHelper
 import com.morecheck.ui.widget.WidgetRefresh
 import com.morecheck.util.DayState
 import kotlinx.coroutines.flow.SharingStarted
@@ -24,11 +25,14 @@ import java.time.LocalDate
  *   失败静默，不弹提示、不写同步状态）。
  * @param appContext 只用于刷新桌面小组件；取 applicationContext，
  *   不持有 Activity，因此不会泄漏。为空时（测试 / 旧调用方）跳过刷新。
+ * @param notificationHelper 用于在打卡后撤掉该任务还挂在通知栏的提醒。
+ *   可空：为空时（测试 / 旧调用方）只是不撤通知，业务行为不变。
  */
 class HomeViewModel(
     private val repository: TaskRepository,
     private val cloudSync: CloudSyncRepository? = null,
-    private val appContext: android.content.Context? = null
+    private val appContext: android.content.Context? = null,
+    private val notificationHelper: NotificationHelper? = null
 ) : ViewModel() {
 
     /** 每次写入后让桌面进度立即跟上，而不是等 30 分钟的系统周期。 */
@@ -79,6 +83,9 @@ class HomeViewModel(
     fun checkIn(taskId: Long) {
         viewModelScope.launch {
             repository.checkIn(taskId)
+            // 用户已经在主页打完了卡，通知栏那条「该打卡啦」就该消失：
+            // 否则下拉还能看到一句已经过时的话（与通知栏直接打卡后的处理一致）。
+            notificationHelper?.cancelReminder(taskId)
             refreshWidget()
             cloudSync?.pushAfterCheckIn()
         }
@@ -96,6 +103,7 @@ class HomeViewModel(
     fun checkInMany(ids: Set<Long>) {
         viewModelScope.launch {
             ids.forEach { repository.checkIn(it) }
+            ids.forEach { notificationHelper?.cancelReminder(it) }
             refreshWidget()
             // 批量打卡只推一次：推送本身是全量的，分批推纯属浪费网络。
             cloudSync?.pushAfterCheckIn()

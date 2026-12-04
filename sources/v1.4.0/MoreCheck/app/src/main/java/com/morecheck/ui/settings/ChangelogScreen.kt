@@ -87,6 +87,19 @@ internal data class ReleaseNote(
 internal val RELEASES: List<ReleaseNote> = listOf(
 
     ReleaseNote(
+        version = "v1.4.1",
+        date = "2026-12-04",
+        isFormal = true,
+        items = listOf(
+            "提醒通知上可直接打卡，不必打开应用",
+            "通知支持「稍后提醒」，推迟时长可自选",
+            "课程表本周视图新增「按天 / 整周」切换",
+            "打卡后自动收起对应的提醒通知",
+            "修复了若干细节问题，优化应用体验"
+        )
+    ),
+
+    ReleaseNote(
         version = "v1.4.0",
         date = "2026-11-15",
         isFormal = true,

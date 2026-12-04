@@ -15,6 +15,7 @@ keystore.properties
 # 不属于公开交付物的本地文件
 .wbapp_*.genie
 .workbuddy/
+.workbuddy-ai/
 /.bili-migration-backup/
 /original-apks/
 # 柔和版更新日志只作为本地草稿，不发布到公开仓库或 Release

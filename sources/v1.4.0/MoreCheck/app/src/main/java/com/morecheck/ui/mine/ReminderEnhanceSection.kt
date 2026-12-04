@@ -71,10 +71,15 @@ fun ReminderEnhanceSection(
         .collectAsStateWithLifecycle(initialValue = false)
     val followUpMinutes by repository.reminderFollowUpMinutes
         .collectAsStateWithLifecycle(initialValue = SettingsRepository.DEFAULT_FOLLOWUP_MINUTES)
+    val quickActionEnabled by repository.reminderQuickActionEnabled
+        .collectAsStateWithLifecycle(initialValue = true)
+    val snoozeMinutes by repository.reminderSnoozeMinutes
+        .collectAsStateWithLifecycle(initialValue = SettingsRepository.DEFAULT_SNOOZE_MINUTES)
 
     var showStartPicker by remember { mutableStateOf(false) }
     var showEndPicker by remember { mutableStateOf(false) }
     var showMinutesPicker by remember { mutableStateOf(false) }
+    var showSnoozePicker by remember { mutableStateOf(false) }
 
     ExpandableSectionCard(
         title = "打卡提醒增强",
@@ -116,6 +121,24 @@ fun ReminderEnhanceSection(
             valueText = "$followUpMinutes 分钟",
             onClick = { showMinutesPicker = true }
         )
+        SettingsSectionDivider()
+        SettingsSwitchRow(
+            title = "通知栏快捷操作",
+            subtitle = "提醒上直接打卡，或推迟一会儿再提醒",
+            checked = quickActionEnabled,
+            onCheckedChange = { scope.launch { repository.setReminderQuickActionEnabled(it) } }
+        )
+        // 时长档位只在开关打开时出现：关掉之后它不影响任何行为，摆在那里
+        // 只会让用户以为「改了这个值却没效果」。
+        if (quickActionEnabled) {
+            SettingsSectionDivider()
+            SettingsValueRow(
+                title = "稍后提醒",
+                subtitle = "点通知上的「稍后提醒」后多久再提醒",
+                valueText = "$snoozeMinutes 分钟",
+                onClick = { showSnoozePicker = true }
+            )
+        }
     }
 
     if (showStartPicker) {
@@ -155,6 +178,20 @@ fun ReminderEnhanceSection(
                 }
             },
             onDismiss = { showMinutesPicker = false }
+        )
+    }
+    if (showSnoozePicker) {
+        SingleChoiceDialog(
+            title = "稍后提醒",
+            options = SettingsRepository.SNOOZE_OPTIONS.map { it.toString() to "$it 分钟" },
+            selectedValue = snoozeMinutes.toString(),
+            onSelect = { value ->
+                showSnoozePicker = false
+                value.toIntOrNull()?.let { minutes ->
+                    scope.launch { repository.setReminderSnoozeMinutes(minutes) }
+                }
+            },
+            onDismiss = { showSnoozePicker = false }
         )
     }
 }

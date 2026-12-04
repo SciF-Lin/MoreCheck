@@ -13,6 +13,7 @@ import com.morecheck.R
 import com.morecheck.ui.nav.AppTab
 import com.morecheck.util.AppPermission
 import com.morecheck.util.AppPermissions
+import kotlinx.coroutines.flow.first
 
 /**
  * 通知构建与发送。
@@ -148,6 +149,18 @@ class NotificationHelper(context: Context) {
          * 课程提醒基数的常量，保证两套通知 id 不会撞号。
          */
         const val FOLLOWUP_NOTIFICATION_ID_BASE = 1_000_000
+
+        /**
+         * 通知 action 的 PendingIntent requestCode 偏移量。
+         *
+         * 与 [ReminderScheduler] 的 `FOLLOWUP_REQUEST_CODE_OFFSET` /
+         * `SNOOZE_REQUEST_CODE_OFFSET` 三段互不重叠（各自相差 20 万），
+         * 保证「主提醒 / 补推 / 稍后闹钟 / 打卡按钮 / 稍后按钮」五条链路的
+         * PendingIntent 判等时两两不同。混用的后果是 extras 互相覆盖，
+         * 表现为点了「完成打卡」却排了个稍后提醒。
+         */
+        const val CHECK_IN_REQUEST_CODE_OFFSET = 900_000
+        const val SNOOZE_REQUEST_CODE_OFFSET = 1_100_000
     }
 
     init {
@@ -268,21 +281,35 @@ class NotificationHelper(context: Context) {
      *
      * 注意：只是「不弹通知」并不会停掉提醒链条，
      * 续排次日闹钟由 [ReminderReceiver] 无条件负责（见其注释）。
+     *
+     * @param snoozed 这条是用户点了「稍后提醒」之后重发的，文案要与首次提醒区分开——
+     *   用户半小时前已经看过一次「该打卡啦」，再来一条一模一样的会像重复推送。
      */
-    suspend fun showReminder(taskId: Long, taskName: String, icon: String) {
+    suspend fun showReminder(
+        taskId: Long,
+        taskName: String,
+        icon: String,
+        snoozed: Boolean = false
+    ) {
         if (!isNotificationAllowed()) return
 
-        val notification = NotificationCompat.Builder(appContext, CHANNEL_REMINDER)
+        val builder = NotificationCompat.Builder(appContext, CHANNEL_REMINDER)
             .setSmallIcon(R.drawable.ic_stat_check)
-            .setContentTitle("该打卡啦 $icon")
-            .setContentText("「$taskName」等你打卡，坚持就是胜利！")
+            .setContentTitle(if (snoozed) "说好的再提醒你 $icon" else "该打卡啦 $icon")
+            .setContentText(
+                if (snoozed) {
+                    "「$taskName」还等着你，现在补上只要几秒"
+                } else {
+                    "「$taskName」等你打卡，坚持就是胜利！"
+                }
+            )
             .setPriority(NotificationCompat.PRIORITY_HIGH)
             .setAutoCancel(true)
             .setContentIntent(reminderContentIntent(taskId))
-            .build()
+        attachQuickActions(builder, taskId)
 
         try {
-            NotificationManagerCompat.from(appContext).notify(taskId.toInt(), notification)
+            NotificationManagerCompat.from(appContext).notify(taskId.toInt(), builder.build())
         } catch (_: SecurityException) {
             // 通知权限在门控与发送之间被撤销——静默跳过，提醒链条由接收器续排。
         }
@@ -302,20 +329,91 @@ class NotificationHelper(context: Context) {
     suspend fun showFollowUpReminder(taskId: Long, taskName: String, icon: String) {
         if (!isNotificationAllowed()) return
 
-        val notification = NotificationCompat.Builder(appContext, CHANNEL_REMINDER)
+        val builder = NotificationCompat.Builder(appContext, CHANNEL_REMINDER)
             .setSmallIcon(R.drawable.ic_stat_check)
             .setContentTitle("还没打卡哦 $icon")
             .setContentText("「$taskName」今天还没打卡，现在补上还来得及！")
             .setPriority(NotificationCompat.PRIORITY_HIGH)
             .setAutoCancel(true)
             .setContentIntent(reminderContentIntent(taskId))
-            .build()
+        attachQuickActions(builder, taskId)
 
         try {
             NotificationManagerCompat.from(appContext)
-                .notify(FOLLOWUP_NOTIFICATION_ID_BASE + taskId.toInt(), notification)
+                .notify(FOLLOWUP_NOTIFICATION_ID_BASE + taskId.toInt(), builder.build())
         } catch (_: SecurityException) {
             // 通知权限在门控与发送之间被撤销——静默跳过。
+        }
+    }
+
+    /**
+     * 给提醒通知挂上「完成打卡 / 稍后提醒」两个按钮（v1.4.1）。
+     *
+     * ## 为什么这一步是 suspend
+     *
+     * 开关存在 DataStore 里，读它要挂起。**每次发通知都现读**而不是缓存在字段里：
+     * 通知是低频事件（一天几条），多读一次 DataStore 的代价可以忽略，
+     * 而缓存会带来「用户刚关掉开关、这一条却还带着按钮」的不一致。
+     *
+     * ## 为什么按钮的两个 PendingIntent 各用一套 requestCode
+     *
+     * `getBroadcast` 判等只比 action / class / requestCode，**不看 extras**。
+     * 两个动作若共用 requestCode，「完成打卡」与「稍后提醒」会互相覆盖对方的
+     * extras（表现为点了打卡却推迟了提醒）。因此各自加不同的偏移量，
+     * 与 [ReminderScheduler] 里主提醒 / 补推 / 稍后三条链路的偏移量也各不相同。
+     *
+     * 图标传 `0`：Android 7.0 起通知 action 的图标不再显示，传资源只会白占内存。
+     */
+    private suspend fun attachQuickActions(builder: NotificationCompat.Builder, taskId: Long) {
+        val enabled = appContainer?.settingsRepository?.reminderQuickActionEnabled?.first() ?: false
+        if (!enabled) return
+        builder.addAction(
+            0,
+            "完成打卡",
+            actionPendingIntent(
+                taskId,
+                ReminderActionReceiver.ACTION_CHECK_IN,
+                CHECK_IN_REQUEST_CODE_OFFSET
+            )
+        )
+        builder.addAction(
+            0,
+            "稍后提醒",
+            actionPendingIntent(
+                taskId,
+                ReminderActionReceiver.ACTION_SNOOZE,
+                SNOOZE_REQUEST_CODE_OFFSET
+            )
+        )
+    }
+
+    private fun actionPendingIntent(taskId: Long, action: String, offset: Int): PendingIntent {
+        val intent = Intent(appContext, ReminderActionReceiver::class.java).apply {
+            this.action = action
+            putExtra(ReminderActionReceiver.EXTRA_TASK_ID, taskId)
+        }
+        return PendingIntent.getBroadcast(
+            appContext,
+            taskId.toInt() + offset,
+            intent,
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        )
+    }
+
+    /**
+     * 撤掉某任务的提醒通知（主提醒与补推两条都撤）。
+     *
+     * 打卡成功后调用：否则用户从通知栏打完卡，那条「该打卡啦」还会挂在那里，
+     * 点进去看到的却是已完成的状态——像是操作没生效。
+     *
+     * `cancel` 在个别 OEM 上会因通知被禁用而抛 `SecurityException`，一并吞掉：
+     * 撤通知失败不影响业务数据，不值得让调用方处理。
+     */
+    fun cancelReminder(taskId: Long) {
+        runCatching {
+            NotificationManagerCompat.from(appContext).cancel(taskId.toInt())
+            NotificationManagerCompat.from(appContext)
+                .cancel(FOLLOWUP_NOTIFICATION_ID_BASE + taskId.toInt())
         }
     }
 

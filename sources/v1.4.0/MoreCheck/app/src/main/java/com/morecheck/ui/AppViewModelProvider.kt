@@ -23,7 +23,8 @@ object AppViewModelProvider {
             HomeViewModel(
                 app().container.taskRepository,
                 app().container.cloudSyncRepository,
-                app().applicationContext
+                app().applicationContext,
+                app().container.notificationHelper
             )
         }
         initializer {

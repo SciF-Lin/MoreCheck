@@ -61,6 +61,36 @@ class ReminderScheduler(
         setExact(triggerAt, followUpPendingIntentFor(taskId))
     }
 
+    /**
+     * 「稍后提醒」：用户点了通知上的按钮，推迟一段时间再弹一次。
+     *
+     * 与补推（[scheduleFollowUp]）的区别只在**投递目标与语义**：补推回到
+     * [ReminderReceiver]，由它判断「今天是否已打卡」再决定要不要发；
+     * 稍后则回到 [ReminderActionReceiver]，走同一套判断但文案是「说好的再提醒你」。
+     * 两者都复用 [setExact]，因此同样受精确闹钟权限影响（无权限时退化为非精确）。
+     *
+     * **不在这里做「是否已打卡」判断**：排闹钟时用户显然还没打卡（他刚点了稍后），
+     * 判断留到触发那一刻才有意义——中间这半小时他完全可能自己打完卡。
+     */
+    fun scheduleSnooze(taskId: Long, minutes: Int) {
+        setExact(snoozeTriggerAt(System.currentTimeMillis(), minutes), snoozePendingIntentFor(taskId))
+    }
+
+    /**
+     * 撤掉某任务尚未触发的「漏打卡补推」闹钟。
+     *
+     * 两个调用点：用户点了「稍后提醒」、以及用户已经打完卡。
+     *
+     * 前者是因为补推与稍后可能撞在同一时刻（补推延迟 30 分钟 + 稍后 30 分钟），
+     * 不撤的话半小时后两条通知一起弹，用户会以为是重复推送。
+     * 后者是省一次无谓的唤醒——补推自己也会查「今天是否已打卡」，但那要等闹钟响。
+     *
+     * 撤一个不存在的闹钟是空操作，`PendingIntent` 不存在时 `cancel` 同样安全。
+     */
+    fun cancelFollowUp(taskId: Long) {
+        alarmManager.cancel(followUpPendingIntentFor(taskId))
+    }
+
     private fun pendingIntentFor(taskId: Long): PendingIntent {
         val intent = Intent(context, ReminderReceiver::class.java).apply {
             action = "com.morecheck.reminder.ACTION_REMINDER"
@@ -97,6 +127,25 @@ class ReminderScheduler(
         )
     }
 
+    /**
+     * 「稍后提醒」专用 PendingIntent。
+     *
+     * 与主提醒、补推各用一套 action + requestCode（理由同 [followUpPendingIntentFor]）：
+     * 三条链路的 extras 不能互相覆盖，否则「点了稍后」会变成「重排了明天的提醒」。
+     */
+    private fun snoozePendingIntentFor(taskId: Long): PendingIntent {
+        val intent = Intent(context, ReminderActionReceiver::class.java).apply {
+            action = ReminderActionReceiver.ACTION_SNOOZE_FIRE
+            putExtra(ReminderActionReceiver.EXTRA_TASK_ID, taskId)
+        }
+        return PendingIntent.getBroadcast(
+            context,
+            taskId.toInt() + SNOOZE_REQUEST_CODE_OFFSET,
+            intent,
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        )
+    }
+
     private fun setExact(triggerAtMillis: Long, pi: PendingIntent) {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && !alarmManager.canScheduleExactAlarms()) {
             alarmManager.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, triggerAtMillis, pi)
@@ -119,5 +168,25 @@ class ReminderScheduler(
     companion object {
         /** 补推 PendingIntent 的 requestCode 偏移，与主提醒的 taskId 错开。 */
         const val FOLLOWUP_REQUEST_CODE_OFFSET = 500_000
+
+        /** 「稍后提醒」PendingIntent 的 requestCode 偏移，与上面两个都错开。 */
+        const val SNOOZE_REQUEST_CODE_OFFSET = 700_000
+
+        /** 「稍后提醒」的合法上限：一天。超过一天的推迟等于放弃这次提醒。 */
+        const val MAX_SNOOZE_MINUTES = 24 * 60
+
+        /**
+         * 计算「稍后提醒」的触发时刻（epoch 毫秒）。
+         *
+         * 抽成 companion 里的纯函数只为**可单测**：`scheduleSnooze` 本身要碰
+         * AlarmManager，JVM 单测跑不起来，而"加几分钟"这种算术恰恰是最容易写错
+         * （乘 60 还是 60_000、minutes 为 0 或负数）的地方。
+         *
+         * 下限 1 分钟、上限 [MAX_SNOOZE_MINUTES]：调用方传 0 或负数时不排一个
+         * "立刻触发"的闹钟（那等于没推迟，还会在通知栏闪一下），传超大值时也不至于
+         * 排到几个月后。
+         */
+        fun snoozeTriggerAt(nowMillis: Long, minutes: Int): Long =
+            nowMillis + minutes.coerceIn(1, MAX_SNOOZE_MINUTES).toLong() * 60_000L
     }
 }

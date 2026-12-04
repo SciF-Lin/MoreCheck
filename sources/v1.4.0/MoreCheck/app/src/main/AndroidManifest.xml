@@ -642,6 +642,18 @@
             android:exported="false" />
 
         <!--
+            提醒通知上的两个按钮（「完成打卡」/「稍后提醒」），以及稍后到点的重发。
+
+            与 `.ReminderReceiver` 同一条口径：`exported=false`，没有 intent-filter。
+            三个动作全部由本应用自己的 PendingIntent 投递（`NotificationHelper`
+            的 action PendingIntent、`ReminderScheduler.scheduleSnooze` 的一次性闹钟），
+            外部应用无法伪造一条「帮这个用户打卡」的广播。
+        -->
+        <receiver
+            android:name=".reminder.ReminderActionReceiver"
+            android:exported="false" />
+
+        <!--
             桌面「今日打卡」小组件（v5）。
             exported=false：只有系统 AppWidget 服务与自身 PendingIntent 能触达，
             不接收任何外部应用发来的广播；APPWIDGET_UPDATE 由系统按组件名投递。
