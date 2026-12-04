@@ -58,14 +58,14 @@
 | 安装包 | `dist/MoreCheck-<版本>.apk`，六个包同签名，可互相覆盖升级 |
 | 云环境 | `https://morecheck.app.workbuddy.host`（应用 id `wbapp_2KA020VX3CkCXSDkX332mn`） |
 | 检查更新 | 跳转 <https://github.com/SciF-Lin/MoreCheck/releases>（页面已有内容） |
-| GitHub Release | 1.1.x 四版于 2026-11-22、`v1.4.0` 于 2026-11-24 发布；**`v1.4.1` 待发布**（本地已出包、已提交，见 7.2） |
+| GitHub Release | 1.1.x 四版于 2026-11-22、`v1.4.0` 于 2026-11-24、**`v1.4.1` 于 2026-12-04（Latest）** 发布；均带 APK 资产，发版走 `gh release`，见 7.2 |
 | 云端发布索引 | `app_releases` 表已建，**1.4.0 起客户端能读**（`ReleaseApkRepository` + 安装包下载页）；发版时记得补一行 |
 
 `dist/` 里是**工作区当前包**，GitHub Release 上是**已发布资产**。两者在 1.1.2 / 1.1.70 / 1.1.90 上不一致，原因见下方说明，别当成抄错：
 
 | 版本 | `dist/` 当前文件 | GitHub Release 资产（已发布） |
 | --- | --- | --- |
-| 1.4.1 | 11.68 MB · `7338dc2b117b41316eb8ce7c88084230819f178d9af18adcdc2acf1624247e58` | 待发布（上传同一份文件，哈希应一致） |
+| 1.4.1 | 11.68 MB · `7338dc2b117b41316eb8ce7c88084230819f178d9af18adcdc2acf1624247e58` | 11.68 MB · `7338dc2b117b41316eb8ce7c88084230819f178d9af18adcdc2acf1624247e58` |
 | 1.4.0 | 12.00 MB · `4ebd4e13ca4098b82567fe40e0bbaafeda44fc30af4d5b3448ba7d698b1abbfd` | 12.00 MB · `4ebd4e13ca4098b82567fe40e0bbaafeda44fc30af4d5b3448ba7d698b1abbfd` |
 | 1.1.90 | 7.20 MB · `a57beaa086ba58bdd173bed9916d778ff424c9001c8c986091a0442d2ed543a9` | 7.19 MB · `a57beaa086ba58bdd173bed9916d778ff424c9001c8c986091a0442d2ed543a9` |
 | 1.1.70 | 6.47 MB · `3f89aadc36c59e6a0b857abec366d56f3497a02fbadce108d167345ebc2486e2` | 6.45 MB · `3f89aadc36c59e6a0b857abec366d56f3497a02fbadce108d167345ebc2486e2` |
@@ -246,7 +246,10 @@ sha256sum app-release.apk                                    # 记下哈希
 
 ## 7. 发布流程
 
-> 现状：四个版本都已发布到 GitHub（`v1.1.2` / `v1.1.50` / `v1.1.70` / `v1.1.90`，后者为 Latest）。发 Release 用本机的 `gh`，**不要再用网页上传**。
+> 现状：六个版本都已发布到 GitHub（`v1.1.2` / `v1.1.50` / `v1.1.70` / `v1.1.90` / `v1.4.0` / `v1.4.1`，最新为 `v1.4.1`）。发 Release 用本机的 `gh`，**不要再用网页上传**。
+>
+> ⚠️ 本机环境变量里常驻一个 HTTP 代理（`http_proxy=http://127.0.0.1:3764`），它失效时 `git push` / `gh` 会报
+> `CONNECT tunnel failed, response 502`。此时用 `env -u http_proxy -u https_proxy -u HTTP_PROXY -u HTTPS_PROXY <命令>` 绕过即可（直连 GitHub 正常）。
 
 ### 7.1 从上游拉一个新版本（只在需要跟进时做）
 
