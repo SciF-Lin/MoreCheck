@@ -43,8 +43,8 @@ android {
         applicationId = "com.morecheck"
         minSdk = 29
         targetSdk = 36
-        versionCode = 70
-        versionName = "1.4.1"
+        versionCode = 71
+        versionName = "1.4.2"
         // 注入当前 git 短哈希到 BuildConfig（不在 git 仓库 / git 不可用时回退 "unknown"）。
         val gitSha = try {
             providers.exec { commandLine("git", "rev-parse", "--short", "HEAD") }

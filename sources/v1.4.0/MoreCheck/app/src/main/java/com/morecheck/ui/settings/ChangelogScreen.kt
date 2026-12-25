@@ -87,6 +87,17 @@ internal data class ReleaseNote(
 internal val RELEASES: List<ReleaseNote> = listOf(
 
     ReleaseNote(
+        version = "v1.4.2",
+        date = "2026-12-25",
+        isFormal = true,
+        items = listOf(
+            "图标更改补回「清单」「日历」两套",
+            "课程表新增广工教务同步，账号或官网登录均可",
+            "修复了若干细节问题，优化应用体验"
+        )
+    ),
+
+    ReleaseNote(
         version = "v1.4.1",
         date = "2026-12-04",
         isFormal = true,

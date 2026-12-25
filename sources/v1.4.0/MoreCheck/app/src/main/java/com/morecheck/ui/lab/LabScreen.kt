@@ -604,6 +604,9 @@ private fun labShortcutIconResOf(iconId: String): Int = when (iconId) {
     "pine" -> R.mipmap.ic_launcher_pine
     "snow" -> R.mipmap.ic_launcher_snow
     "mint" -> R.mipmap.ic_launcher_mint
+    // 1.1.90 的两套（1.4.0 迁移时遗漏，1.4.2 补回）。
+    "checklist" -> R.mipmap.ic_launcher_checklist
+    "calendar" -> R.mipmap.ic_launcher_calendar
     // default 与一切无法识别的值（含已删除的 blue / purple / 橙）都回落默认套。
     else -> R.mipmap.ic_launcher
 }

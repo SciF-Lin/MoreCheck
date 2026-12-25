@@ -712,7 +712,12 @@ class AppIconRepository(
         val BUILT_IN_ICON_IDS = listOf(
             "default",
             "check", "star", "flame", "leaf", "tree",
-            "pine", "snow", "mint"
+            "pine", "snow", "mint",
+            // 1.1.90 的两套（1.4.0 迁移时遗漏，1.4.2 补回）：
+            // - checklist：曜石黑底 + 米白四宫格（其中一格打勾）；
+            // - calendar ：青绿底 + 白色日历镂空对勾。
+            // 均为「渐变背景 drawable + 透明前景 PNG」，各自一套自适应图标 XML。
+            "checklist", "calendar"
         )
     }
 }

@@ -29,6 +29,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowLeft
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
+import androidx.compose.material.icons.filled.CloudDownload
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Notifications
 import androidx.compose.material.icons.filled.Search
@@ -129,9 +130,20 @@ fun TimetableScreen(
     // 本页的"今天"跟着翻（与旧版同口径）。
     val today by DayState.today.collectAsStateWithLifecycle()
 
-    // 整份课表只解析一次（produceState，与旧版同口径）。
-    val timetable by produceState<Timetable?>(initialValue = null) {
+    // 整份课表解析一次；refreshTick 变化（教务导入 / 切回内置）时重新 load。
+    var refreshTick by remember { mutableStateOf(0) }
+    val timetable by produceState<Timetable?>(initialValue = null, refreshTick) {
         value = repository.load()
+    }
+
+    // ── 广工教务直连（v1.4.2）────────────────────────────────────────────────
+    var syncSheetOpen by remember { mutableStateOf(false) }
+    var browserLoginOpen by remember { mutableStateOf(false) }
+    var browserLoginSucceeded by remember { mutableStateOf(false) }
+    // refreshTick 变化会触发本 composable 重组，这里直接读仓库当前来源即可。
+    val isImported = repository.isImported
+    val importedInfo by produceState<String?>(initialValue = null, refreshTick) {
+        value = repository.importedInfo()?.semesterName
     }
 
     // 当前视图 tab（今天 / 本周 / 本月 / 全部课程）。rememberSaveable：进程重建后仍停在原视图。
@@ -254,7 +266,9 @@ fun TimetableScreen(
                         today = today
                     )
                     shareText(context, text, onMessage)
-                }
+                },
+                onSync = { syncSheetOpen = true },
+                isImported = isImported
             )
         }
     ) { padding ->
@@ -368,6 +382,71 @@ fun TimetableScreen(
             course = course,
             weekNo = teachingWeekOf(timetable, course.date),
             onDismiss = { detailCourse = null }
+        )
+    }
+
+    // ── 广工教务同步面板 / 浏览器登录（v1.4.2）───────────────────────────────
+    if (syncSheetOpen) {
+        GdutSyncSheet(
+            jwRepository = appContainer.jwRepository,
+            authClient = appContainer.gdutAuthClient,
+            isImported = isImported,
+            currentSemesterName = importedInfo,
+            browserLoginSucceeded = browserLoginSucceeded,
+            onBrowserLoginConsumed = { browserLoginSucceeded = false },
+            onDismiss = { syncSheetOpen = false },
+            onOpenBrowser = { browserLoginOpen = true },
+            onFetched = { rawJson, monday, code, name, parse ->
+                scope.launch {
+                    runCatching {
+                        repository.useImported(rawJson, monday, code, name)
+                        // 拉取成功即重排课程提醒（用新课表）。
+                        runCatching { appContainer.courseReminderScheduler.rescheduleAll() }
+                        refreshTick++ // 触发 produceState 重新 load
+                    }.onSuccess {
+                        onMessage("已导入「$name」：${parse.courses.size} 门课")
+                        if (parse.warnings.isNotEmpty()) {
+                            onMessage("有 ${parse.warnings.size} 条数据提示，请核对课表")
+                        }
+                        if (monday == null) {
+                            onMessage("未取到开学第一周日期，周次显示可能不准")
+                        }
+                    }.onFailure { e ->
+                        onMessage("保存课表失败：${e.message ?: "未知错误"}")
+                    }
+                }
+            },
+            onUseBuiltIn = {
+                scope.launch {
+                    runCatching {
+                        repository.useBuiltIn()
+                        runCatching { appContainer.courseReminderScheduler.rescheduleAll() }
+                        refreshTick++
+                    }
+                }
+            },
+            onMessage = onMessage
+        )
+    }
+
+    // 浏览器登录覆盖整个页面（CAS 页面）。登录成功 → 置信号 → 关页面 → 面板自动读学期。
+    if (browserLoginOpen) {
+        GdutBrowserLoginScreen(
+            loginUrl = appContainer.gdutAuthClient.browserLoginUrl(),
+            onBack = { browserLoginOpen = false },
+            onLoginSuccess = {
+                scope.launch {
+                    // 确认会话确实可用再放行，避免误判中转页。
+                    val ok = appContainer.gdutAuthClient.finishBrowserLogin()
+                    browserLoginOpen = false
+                    if (ok) {
+                        browserLoginSucceeded = true
+                    } else {
+                        onMessage("登录未完成，请重试")
+                    }
+                }
+            },
+            onError = { onMessage(it) }
         )
     }
 }
@@ -1558,7 +1637,9 @@ private fun TimetableTopBar(
     onDismissReminderMenu: () -> Unit,
     onToggleReminder: (Boolean) -> Unit,
     onSelectReminderLead: (Int) -> Unit,
-    onShare: () -> Unit
+    onShare: () -> Unit,
+    onSync: () -> Unit,
+    isImported: Boolean
 ) {
     TopAppBar(
         title = {
@@ -1579,7 +1660,24 @@ private fun TimetableTopBar(
                     modifier = Modifier.fillMaxWidth()
                 )
             } else {
-                Text("课程表")
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text("课程表")
+                    if (isImported) {
+                        Spacer(Modifier.width(8.dp))
+                        Box(
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(999.dp))
+                                .background(MaterialTheme.colorScheme.primaryContainer)
+                                .padding(horizontal = 8.dp, vertical = 2.dp)
+                        ) {
+                            Text(
+                                "教务",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onPrimaryContainer
+                            )
+                        }
+                    }
+                }
             }
         },
         navigationIcon = {
@@ -1588,6 +1686,16 @@ private fun TimetableTopBar(
             }
         },
         actions = {
+            // ── 广工教务同步入口（v1.4.2）────────────────────────────────────
+            IconButton(onClick = onSync) {
+                Icon(
+                    imageVector = Icons.Filled.CloudDownload,
+                    contentDescription = "同步广工课表",
+                    tint = if (isImported) MaterialTheme.colorScheme.primary
+                           else MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+
             IconButton(onClick = { if (searchOpen) onCloseSearch() else onOpenSearch() }) {
                 Icon(
                     imageVector = if (searchOpen) Icons.Filled.Close else Icons.Filled.Search,

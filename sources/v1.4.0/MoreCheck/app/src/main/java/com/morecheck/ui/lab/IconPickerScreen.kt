@@ -1288,6 +1288,9 @@ private fun builtInIconResOf(id: String): Int = when (id) {
     "pine" -> R.mipmap.ic_launcher_pine
     "snow" -> R.mipmap.ic_launcher_snow
     "mint" -> R.mipmap.ic_launcher_mint
+    // 1.1.90 的两套（1.4.0 迁移时遗漏，1.4.2 补回）：渐变背景 + 透明前景 PNG 的自适应图标。
+    "checklist" -> R.mipmap.ic_launcher_checklist
+    "calendar" -> R.mipmap.ic_launcher_calendar
     else -> 0
 }
 
@@ -1319,6 +1322,8 @@ private fun builtInIconLabel(id: String): String = when (id) {
     "pine" -> "青杉"
     "snow" -> "雪杉"
     "mint" -> "薄荷"
+    "checklist" -> "清单"
+    "calendar" -> "日历"
     else -> id
 }
 

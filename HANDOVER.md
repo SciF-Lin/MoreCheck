@@ -48,23 +48,24 @@
 
 > 版本号为什么从 1.1.x 开始、而不是 1.0.0：沿用上游的版本序列与 `versionCode`（4 / 10 / 26 / 39），这样两边的更新日志、issue 描述能对得上。发新版时在上游 tag 基础上继续，例如上游 1.2.0 → MoreCheck 1.2.0。
 
-## 3. 当前状态（2026-12-04）
+## 3. 当前状态（2026-12-25）
 
 | 项 | 值 |
 | --- | --- |
-| 最新版本 | **1.4.1**（`versionCode 70`，功能最完整，README 标"推荐"） |
-| 同仓其他版本 | 1.4.0（69）、1.1.90（39）、1.1.70（26）、1.1.50（10）、1.1.2（4） |
+| 最新版本 | **1.4.2**（`versionCode 71`，功能最完整，README 标"推荐"） |
+| 同仓其他版本 | 1.4.1（70）、1.4.0（69）、1.1.90（39）、1.1.70（26）、1.1.50（10）、1.1.2（4） |
 | 包名 / 最低系统 | `com.morecheck` / Android 10（API 29），targetSdk 36 |
-| 安装包 | `dist/MoreCheck-<版本>.apk`，六个包同签名，可互相覆盖升级 |
+| 安装包 | `dist/MoreCheck-<版本>.apk`，七个包同签名，可互相覆盖升级 |
 | 云环境 | `https://morecheck.app.workbuddy.host`（应用 id `wbapp_2KA020VX3CkCXSDkX332mn`） |
 | 检查更新 | 跳转 <https://github.com/SciF-Lin/MoreCheck/releases>（页面已有内容） |
-| GitHub Release | 1.1.x 四版于 2026-11-22、`v1.4.0` 于 2026-11-24、**`v1.4.1` 于 2026-12-04（Latest）** 发布；均带 APK 资产，发版走 `gh release`，见 7.2 |
+| GitHub Release | 1.1.x 四版于 2026-11-22、`v1.4.0` 于 2026-11-24、`v1.4.1` 于 2026-12-04、**`v1.4.2` 于 2026-12-25（Latest）** 发布；均带 APK 资产，发版走 `gh release`，见 7.2 |
 | 云端发布索引 | `app_releases` 表已建，**1.4.0 起客户端能读**（`ReleaseApkRepository` + 安装包下载页）；发版时记得补一行 |
 
 `dist/` 里是**工作区当前包**，GitHub Release 上是**已发布资产**。两者在 1.1.2 / 1.1.70 / 1.1.90 上不一致，原因见下方说明，别当成抄错：
 
 | 版本 | `dist/` 当前文件 | GitHub Release 资产（已发布） |
 | --- | --- | --- |
+| 1.4.2 | 11.78 MB · `e4798cf7e041f7548c46152bcbbe3f5b21ac7943b4bc0e92a1eadce73ee8fee9` | 11.78 MB · `e4798cf7e041f7548c46152bcbbe3f5b21ac7943b4bc0e92a1eadce73ee8fee9` |
 | 1.4.1 | 11.68 MB · `7338dc2b117b41316eb8ce7c88084230819f178d9af18adcdc2acf1624247e58` | 11.68 MB · `7338dc2b117b41316eb8ce7c88084230819f178d9af18adcdc2acf1624247e58` |
 | 1.4.0 | 12.00 MB · `4ebd4e13ca4098b82567fe40e0bbaafeda44fc30af4d5b3448ba7d698b1abbfd` | 12.00 MB · `4ebd4e13ca4098b82567fe40e0bbaafeda44fc30af4d5b3448ba7d698b1abbfd` |
 | 1.1.90 | 7.20 MB · `a57beaa086ba58bdd173bed9916d778ff424c9001c8c986091a0442d2ed543a9` | 7.19 MB · `a57beaa086ba58bdd173bed9916d778ff424c9001c8c986091a0442d2ed543a9` |
@@ -168,10 +169,14 @@ STORAGE_BASE      = "$ENDPOINT/.cloud/storage"       // 记事本图片、整包
 3. `ui/lab/IconPickerScreen.kt` 的资源映射与中文标签
 4. `res/mipmap-anydpi-v26/ic_launcher_<名字>.xml` + 对应前景/背景资源
 
-两版的集合不同，各 11 套，**别互相拷 id 列表**：
+几版的集合不同，**别互相拷 id 列表**：
 
-- 1.1.70：`default / blue / purple / orange / check / star / flame / leaf / tree / checklist / calendar`
-- 1.1.90：`default / check / star / flame / leaf / tree / pine / snow / mint / checklist / calendar`（上游在此版删了蓝紫橙）
+- 1.1.70：`default / blue / purple / orange / check / star / flame / leaf / tree / checklist / calendar`（11 套）
+- 1.1.90：`default / check / star / flame / leaf / tree / pine / snow / mint / checklist / calendar`（上游在此版删了蓝紫橙，11 套）
+- 1.4.0 / 1.4.1：`default / check / star / flame / leaf / tree / pine / snow / mint`（**9 套**，迁移时漏了 `checklist` / `calendar`）
+- 1.4.2 起：`default / check / star / flame / leaf / tree / pine / snow / mint / checklist / calendar`（把 1.1.90 的两套补回，11 套；1.4.2 源码在 `sources/v1.4.0/MoreCheck`）
+
+> ⚠️ 1.4.x 的 `checklist` / `calendar` 是「渐变背景 drawable + 透明前景 PNG」（不是 `@color` 背景 + 矢量前景），别照 5.5 节上面那句「需加颜色到 colors.xml」去改——它们不需要 colors.xml。
 
 ### 5.6 权限与隐私
 
@@ -191,7 +196,7 @@ STORAGE_BASE      = "$ENDPOINT/.cloud/storage"       // 记事本图片、整包
 | 实验室 | — | — | 4 项（开发者选项/登录提示/记事本/智能体） | 13 项（含游戏、课程表、番茄时钟等） |
 | 天气 | — | — | 已移除 | 已移除 |
 | 热搜 / 今日待办 | — | — | 已移除 | 已移除 |
-| 可替换图标 | — | — | 11 套 | 11 套 |
+| 可替换图标 | — | — | 11 套 | 11 套（1.4.0/1.4.1 仅 9 套，1.4.2 恢复 11 套） |
 | 作者赞赏码 | 原图 | 原图 | 新码 | 新码 |
 
 > 1.1.50 的源码来自上游 `v1.1.50` tag，但那个 tag 里其实是 1.1.42 beta 的代码，原版 1.1.50 APK 的「主题色」设置不在其中。这版只作历史归档，别拿它当功能基线（详见 [`docs/版本历史.md`](docs/版本历史.md) 2.3）。
@@ -246,7 +251,7 @@ sha256sum app-release.apk                                    # 记下哈希
 
 ## 7. 发布流程
 
-> 现状：六个版本都已发布到 GitHub（`v1.1.2` / `v1.1.50` / `v1.1.70` / `v1.1.90` / `v1.4.0` / `v1.4.1`，最新为 `v1.4.1`）。发 Release 用本机的 `gh`，**不要再用网页上传**。
+> 现状：七个版本都已发布到 GitHub（`v1.1.2` / `v1.1.50` / `v1.1.70` / `v1.1.90` / `v1.4.0` / `v1.4.1` / `v1.4.2`，最新为 `v1.4.2`）。发 Release 用本机的 `gh`，**不要再用网页上传**。
 >
 > ⚠️ 本机环境变量里常驻一个 HTTP 代理（`http_proxy=http://127.0.0.1:3764`），它失效时 `git push` / `gh` 会报
 > `CONNECT tunnel failed, response 502`。此时用 `env -u http_proxy -u https_proxy -u HTTP_PROXY -u HTTPS_PROXY <命令>` 绕过即可（直连 GitHub 正常）。

@@ -36,5 +36,8 @@ sources/*/MoreCheck/README.md
 /sources/v1.4.0/web/
 /sources/v1.4.0/*.md
 
+# 诊断包仅本机真机验证用，不入库、不发布
+/dist/*-diag.apk
+
 .DS_Store
 Thumbs.db

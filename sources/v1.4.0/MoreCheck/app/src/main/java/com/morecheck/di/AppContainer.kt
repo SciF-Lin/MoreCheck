@@ -14,6 +14,9 @@ import kotlinx.coroutines.launch
 import com.morecheck.data.TimetableRepository
 import com.morecheck.data.TaskRepository
 import com.morecheck.data.WeatherRepository
+import com.morecheck.data.gdut.GdutAuthClient
+import com.morecheck.data.gdut.GdutTimetableStore
+import com.morecheck.data.gdut.JwRepository
 import com.morecheck.data.cloud.CloudAuthClient
 import com.morecheck.data.cloud.CloudDatabaseClient
 import com.morecheck.data.cloud.CloudHttp
@@ -99,7 +102,20 @@ class AppContainer(context: Context) {
      * 放进容器而不是由界面自建：`TimetableScreen` 可能被多次进入，
      * 容器保证拿到的是**同一份缓存**，不必每次重新解析那 220 个上课实例。
      */
-    val timetableRepository = TimetableRepository(appContext)
+    /**
+     * 「广工教务直连」（v1.4.2 新增）。
+     *
+     * - [gdutTimetableStore]：教务课表原始 JSON + 元数据落盘（filesDir 下独立文件）；
+     * - [gdutAuthClient]：CAS 认证 + 教务请求网关（Cookie 与 WebView 共享）；
+     * - [jwRepository]：学期 / 课表 / 开学周一三个业务请求。
+     *
+     * 声明顺序：store 必须早于 timetableRepository（构造参数），auth 必须早于 jw。
+     */
+    val gdutTimetableStore = GdutTimetableStore(appContext)
+    val gdutAuthClient = GdutAuthClient()
+    val jwRepository = JwRepository(gdutAuthClient)
+
+    val timetableRepository = TimetableRepository(appContext, gdutTimetableStore)
 
     /**
      * 「天气」（v1.1.75 收进容器）。

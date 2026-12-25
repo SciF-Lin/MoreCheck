@@ -1,6 +1,8 @@
 package com.morecheck.data
 
 import android.content.Context
+import com.morecheck.data.gdut.GdutTimetableParser
+import com.morecheck.data.gdut.GdutTimetableStore
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.time.DayOfWeek
@@ -31,20 +33,31 @@ import java.time.LocalDate
  * 这里用 `@Volatile` 保证"引用可见"，用 `@Volatile var cached` 自身做发布点：
  * `Timetable` 与其中的 `Map` 都是构造完才赋值的不可变对象，
  * 赋值一次之后对其它线程可见（`@Volatile` 的写-读可见性保证），读取时判空即可。
+ *
+ * ## v1.4.2 起：双来源
+ *
+ * 课表可来自**内置 ICS**（默认）或**广工教务拉取**（[GdutTimetableStore] 缓存）。
+ * [load] 按当前来源解析：有已导入的教务课表就用它，否则回落内置。来源切换由
+ * [useImported] / [useBuiltIn] 完成，并顺手清掉内存缓存，让下次 [load] 重新解析。
  */
-class TimetableRepository(private val appContext: Context) {
+class TimetableRepository(
+    private val appContext: Context,
+    private val gdutStore: GdutTimetableStore? = null
+) {
 
     /**
      * 解析后的课表。`null` = 还没解析过。
      *
-     * 只在内存里，**不落 DataStore / 不落文件**：素材是应用自带的静态文件，
-     * 没有任何用户修改的入口，持久化一份只是给自己制造两份可能不一致的事实。
+     * 只在内存里；教务来源的原始数据在 [GdutTimetableStore] 的文件里，内置 ICS 在 assets。
      */
     @Volatile
     private var cached: Timetable? = null
 
     /** 素材在 assets 里的路径。与仓库根的 `app/src/main/assets/timetable/` 对应。 */
     private val assetPath = "timetable/curriculum.ics"
+
+    /** 是否正在使用教务导入的课表（从 store 是否有缓存推断）。 */
+    val isImported: Boolean get() = gdutStore?.hasImported() == true
 
     /**
      * 取课表，必要时解析一次。**挂起函数**，内部切到 IO 线程。
@@ -71,17 +84,58 @@ class TimetableRepository(private val appContext: Context) {
      * 叫 `synchronized…` 会让人误以为内部加了锁。
      */
     private fun loadUncached(): Timetable {
-        val text = runCatching {
-            appContext.assets.open(assetPath).use { stream ->
-                stream.bufferedReader(Charsets.UTF_8).readText()
-            }
-        }.getOrNull() ?: return Timetable(emptyList())
+        // ── 教务来源：解析缓存的原始 JSON ──────────────────────────────────
+        val cached = gdutStore?.loadBlocking()
+        if (cached != null) {
+            return runCatching {
+                val parsed = GdutTimetableParser.parse(cached.rawJson)
+                val tt = GdutTimetableParser.expandToTimetable(parsed, cached.mondayDate)
+                // 教务数据一条都没解析出来时不能静默给空课表——那会像"课表坏了"。
+                // 回落内置，至少用户还有课可看。
+                if (tt.courses.isEmpty()) {
+                    readBuiltInText()?.let { TimetableParser.parse(it) } ?: Timetable(emptyList())
+                } else tt
+            }.getOrElse { Timetable(emptyList()) }
+        }
 
+        // ── 内置来源 ────────────────────────────────────────────────────────
+        val text = readBuiltInText() ?: return Timetable(emptyList())
         // ⚠️ 解析器本身对脏数据是容错的（一条坏 VEVENT 只跳那一条），
         // 但这里仍然包一层 runCatching：素材若整体损坏（比如被截断成空文件），
         // 顶层解析也可能抛。让"课表为空"这个结果能一路传到界面上。
         return runCatching { TimetableParser.parse(text) }.getOrElse { Timetable(emptyList()) }
     }
+
+    /** 读内置 ICS 全文；读不到返回 null。 */
+    private fun readBuiltInText(): String? = runCatching {
+        appContext.assets.open(assetPath).use { stream ->
+            stream.bufferedReader(Charsets.UTF_8).readText()
+        }
+    }.getOrNull()
+
+    /**
+     * 切换到教务导入的课表：写入缓存、清内存，使下次 [load] 用新数据。
+     * 写盘失败抛异常，由 UI 提示用户（此时内存缓存不动，仍是旧课表）。
+     */
+    suspend fun useImported(
+        rawJson: String,
+        weekOneMonday: String?,
+        semesterCode: String,
+        semesterName: String
+    ) {
+        val store = gdutStore ?: error("未配置教务课表存储")
+        store.save(rawJson, weekOneMonday, semesterCode, semesterName)
+        cached = null
+    }
+
+    /** 切回内置课表：删缓存、清内存。 */
+    suspend fun useBuiltIn() {
+        gdutStore?.clear()
+        cached = null
+    }
+
+    /** 当前缓存的教务元数据（UI 显示来源用）；内置来源返回 null。 */
+    suspend fun importedInfo(): GdutTimetableStore.Cached? = gdutStore?.load()
 
     /**
      * 今天（设备本地日期）的课。
